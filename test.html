@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Barricade Strategy Game</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #111214; color: white; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh; user-select: none; }
+  #game-container { display: flex; gap: 30px; align-items: flex-start; }
+  #board-wrapper { position: relative; background: #e9edf0; padding: 30px 40px 40px 40px; border-radius: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); transition: transform 0.5s ease; }
+  .board-mirrored { transform: rotate(180deg); }
+  .board-mirrored .label-col, .board-mirrored .label-row { transform: rotate(180deg); }
+  #board-container-relative { position: relative; width: 546px; height: 546px; }
+  #board { display: grid; grid-template-columns: repeat(9, 50px); grid-template-rows: repeat(9, 50px); gap: 12px; position: absolute; top: 0; left: 0; z-index: 1; }
+  #walls-layer { position: absolute; top: 0; left: 0; width: 104%; height: 104%; pointer-events: none; z-index: 5; }
+  .cell { width: 50px; height: 50px; background: #ffffff; border-radius: 4px; cursor: pointer; box-sizing: border-box; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 2px rgba(0,0,0,0.1); }
+  .cell.goal-line { background: #fffdf0; }
+  .pawn { width: 26px; height: 26px; border-radius: 50%; z-index: 2; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+  .pawn.red { background: #ff3b30; border: 1px solid #c3271f; }
+  .pawn.blue { background: #007aff; border: 1px solid #0056b3; }
+  .cell.highlight { border: 3px solid #34c759 !important; background: #ffffff; }
+  .wall-placed { position: absolute; background: #ff3b30; border-radius: 4px; box-shadow: 0 3px 6px rgba(0,0,0,0.4); }
+  .wall-placed.H { height: 12px; width: 112px; transform: translateY(-6px); }
+  .wall-placed.V { width: 12px; height: 112px; transform: translateX(-6px); }
+  .wall-ghost { position: absolute; border-radius: 4px; opacity: 0.6; }
+  .wall-ghost.H { height: 12px; width: 112px; transform: translateY(-6px); }
+  .wall-ghost.V { width: 12px; height: 112px; transform: translateX(-6px); }
+  .preview-valid { background: #ff3b30 !important; box-shadow: 0 0 8px #ff3b30; }
+  .preview-invalid { background: rgba(255, 50, 50, 0.3) !important; border: 1px dashed red; }
+  .label-col { position: absolute; bottom: 10px; color: #7a848d; font-size: 14px; font-weight: bold; width: 50px; text-align: center; }
+  .label-row { position: absolute; right: 12px; color: #7a848d; font-size: 14px; font-weight: bold; height: 50px; display: flex; align-items: center; }
+  #side-panel { width: 340px; background: #1c1c1e; border-radius: 16px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 15px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); }
+  .panel-header { display: flex; justify-content: space-between; align-items: center; color: #8e8e93; font-size: 15px; }
+  #resign-btn { width: 100%; padding: 12px; background: #e02424; color: white; border: none; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
+  .player-card { background: #2c2c2e; padding: 15px; border-radius: 12px; display: flex; flex-direction: column; gap: 6px; border-left: 5px solid transparent; }
+  .player-card.active-card { background: #1e2b22; border-left-color: #34c759; }
+  .player-card .name { font-weight: bold; font-size: 16px; }
+  .player-card .barricade-info { color: #aeaeb2; font-size: 14px; margin-top: 4px; }
+  .player-card .count-num { font-size: 24px; color: white; font-weight: bold; }
+  .tool-box { background: #2c2c2e; border-radius: 12px; padding: 15px; }
+  .tool-title { font-size: 13px; color: #8e8e93; margin-bottom: 15px; font-weight: bold; text-transform: uppercase; }
+  .tool-options { display: flex; flex-direction: column; gap: 10px; }
+  .tool-btn { background: #3a3a3c; color: white; border: 1px solid #48484a; padding: 12px; border-radius: 8px; cursor: pointer; text-align: left; font-size: 14px; display: flex; align-items: center; justify-content: space-between; }
+  .tool-btn.active { background: #34c759; border-color: #30d158; font-weight: bold; }
+  .sample-line-h { width: 40px; height: 4px; background: #ff3b30; display: inline-block; border-radius: 2px;}
+  .sample-line-v { width: 4px; height: 30px; background: #ff3b30; display: inline-block; border-radius: 2px;}
+</style>
+</head>
+<body>
+<div id="game-container">
+  <div id="board-wrapper">
+    <div id="board-container-relative">
+      <div id="board"></div>
+      <div id="walls-layer"></div>
+    </div>
+  </div>
+  <div id="side-panel">
+    <div class="panel-header"><span>‹ Lobby</span><span>🔊</span></div>
+    <div class="tool-box" id="side-selection">
+      <div class="tool-title">Choose Your Side</div>
+      <div class="tool-options" style="flex-direction: row;">
+        <button class="tool-btn" onclick="startGame('red')">AI plays as Red</button>
+        <button class="tool-btn" onclick="startGame('blue')">AI plays as Blue</button>
+      </div>
+    </div>
+    <button id="resign-btn" onclick="handleResign()">Resign</button>
+    <button id="undo-btn" onclick="handleUndo()" style="width: 100%; padding: 12px; background: #3a3a3c; color: white; border: none; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; margin-top: 10px;">Undo Move</button>
+    <div id="card-blue" class="player-card"><div class="name">Computer (AI)</div><div class="barricade-info">🟦 Barricades: <span class="count-num" id="ai-wall-count">10</span>/10</div></div>
+    <div id="card-red" class="player-card active-card"><div class="name">Player 1</div><div class="barricade-info">🟥 Barricades: <span class="count-num" id="wall-count">10</span>/10</div></div>
+    <div class="tool-box">
+      <div class="tool-title">Action / Barricade Mode</div>
+      <div class="tool-options">
+        <button id="mode-move" class="tool-btn active" onclick="setBuildMode('move')"><span>Standard Move Piece</span><span>🎯</span></button>
+        <button id="mode-h" class="tool-btn" onclick="setBuildMode('H')"><span>Place Horizontal</span><span class="sample-line-h"></span></button>
+        <button id="mode-v" class="tool-btn" onclick="setBuildMode('V')"><span>Place Vertical</span><span class="sample-line-v"></span></button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+let boardSize = 9, cellSize = 50, gapSize = 12;
+let red = { x: 8, y: 4 }, blue = { x: 0, y: 4 };
+let currentTurn = "red", isGameOver = false, redWallsLeft = 10, blueWallsLeft = 10, buildMode = 'move';
+let playerColor = 'red', moveHistory = [];
+let horizontalWalls = Array(8).fill().map(() => Array(9).fill(false));
+let verticalWalls = Array(9).fill().map(() => Array(8).fill(false));
+window.onload = function() { initBoardLabels(); resetGame(); }; let memo = loadMemo();
+function loadMemo() {
+  try {
+    const data = localStorage.getItem("ai_memo");
+    if (!data) return new Map();
+    return new Map(JSON.parse(data));
+  } catch {
+    return new Map();
+  }
+}
+
+let lastSave = 0;
+
+function saveMemo() {
+  const now = Date.now();
+  if (now - lastSave < 2000) return; // save at most every 2 sec
+  lastSave = now;
+
+  try {
+    localStorage.setItem("ai_memo", JSON.stringify([...memo]));
+  } catch (e) {}
+}
+function initBoardLabels() {
+  const wrapper = document.getElementById("board-wrapper");
+  ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].forEach((char, index) => {
+    let lbl = document.createElement('div'); lbl.className = 'label-col'; lbl.style.left = (40 + index * (cellSize + gapSize)) + 'px'; lbl.innerText = char; document.getElementById("board-container-relative").appendChild(lbl);
+  });
+  for (let r = 0; r < 9; r++) {
+    let lbl = document.createElement('div'); lbl.className = 'label-row'; lbl.style.top = (30 + r * (cellSize + gapSize)) + 'px'; lbl.innerText = (9 - r); document.getElementById("board-container-relative").appendChild(lbl);
+  }
+}
+
+function startGame(aiColor) {
+    playerColor = (aiColor === 'red') ? 'blue' : 'red';
+    const wrapper = document.getElementById("board-wrapper");
+    wrapper.className = (aiColor === 'blue') ? 'board-mirrored' : '';
+    
+    resetGame(); 
+    
+    // Explicitly set the turn to Red
+    currentTurn = 'red';
+    
+    // If the AI is Red, trigger the AI move after a short delay
+    if (aiColor === 'red') {
+        setTimeout(makeAIMove, 500);
+    }
+    
+    drawBoard();
+    updateBuildButtons();
+}
+
+function resetGame() {
+  red = { x: 8, y: 4 }; blue = { x: 0, y: 4 }; redWallsLeft = 10; blueWallsLeft = 10; buildMode = 'move'; moveHistory = [];
+  horizontalWalls = Array(8).fill().map(() => Array(9).fill(false));
+  verticalWalls = Array(9).fill().map(() => Array(8).fill(false));
+  isGameOver = false; currentTurn = 'red'; updateBuildButtons(); drawBoard();
+}
+
+function setBuildMode(mode) {
+  if (currentTurn !== playerColor || isGameOver) return;
+  let wallsLeft = (playerColor === 'red') ? redWallsLeft : blueWallsLeft;
+  if ((mode === 'H' || mode === 'V') && wallsLeft <= 0) return;
+  buildMode = mode; updateBuildButtons(); clearGhosts();
+}
+
+function updateBuildButtons() {
+  document.getElementById("mode-move").className = buildMode === 'move' ? 'tool-btn active' : 'tool-btn';
+  document.getElementById("mode-h").className = buildMode === 'H' ? 'tool-btn active' : 'tool-btn';
+  document.getElementById("mode-v").className = buildMode === 'V' ? 'tool-btn active' : 'tool-btn';
+  document.getElementById("wall-count").innerText = redWallsLeft;
+  document.getElementById("ai-wall-count").innerText = blueWallsLeft;
+  document.getElementById("card-red").classList.toggle("active-card", currentTurn === 'red');
+  document.getElementById("card-blue").classList.toggle("active-card", currentTurn === 'blue');
+}
+
+function isWallBetween(x1, y1, x2, y2) {
+  if (x1 === x2) return verticalWalls[x1][Math.min(y1, y2)] === true;
+  if (y1 === y2) return horizontalWalls[Math.min(x1, x2)][y1] === true;
+  return false;
+}
+
+function getShortestPathDistance(startPos, targetRow) {
+  let queue = [{ pos: startPos, dist: 0 }], visited = Array(boardSize).fill().map(() => Array(boardSize).fill(false));
+  visited[startPos.x][startPos.y] = true;
+  while(queue.length > 0) {
+    let curr = queue.shift();
+    if (curr.pos.x === targetRow) return curr.dist;
+    for(let d of [{x:-1,y:0},{x:1,y:0},{x:0,y:-1},{x:0,y:1}]) {
+      let nx = curr.pos.x + d.x, ny = curr.pos.y + d.y;
+      if (nx >= 0 && nx < boardSize && ny >= 0 && ny < boardSize && !visited[nx][ny] && !isWallBetween(curr.pos.x, curr.pos.y, nx, ny)) {
+        visited[nx][ny] = true; queue.push({ pos: {x: nx, y: ny}, dist: curr.dist + 1 });
+      }
+    }
+  }
+  return Infinity;
+}
+
+function hasPathToRow(player, targetRow) { return getShortestPathDistance(player === "red" ? red : blue, targetRow) !== Infinity; }
+
+function tryPlaceWall(type, x, y, apply) {
+  if (x < 0 || x > 7 || y < 0 || y > 7) return false;
+  if (type === 'H') {
+    if (horizontalWalls[x][y] || horizontalWalls[x][y+1] || (verticalWalls[x][y] && verticalWalls[x+1][y])) return false;
+    horizontalWalls[x][y] = true; horizontalWalls[x][y+1] = true;
+  } else {
+    if (verticalWalls[x][y] || verticalWalls[x+1][y] || (horizontalWalls[x][y] && horizontalWalls[x][y+1])) return false;
+    verticalWalls[x][y] = true; verticalWalls[x+1][y] = true;
+  }
+  let valid = hasPathToRow("red", 0) && hasPathToRow("blue", 8);
+  if (!valid || !apply) {
+    if (type === 'H') { horizontalWalls[x][y] = false; horizontalWalls[x][y+1] = false; }
+    else { verticalWalls[x][y] = false; verticalWalls[x+1][y] = false; }
+  }
+  if (!apply) {
+    // rollback without affecting real state
+}
+  return valid;
+}
+
+function handleCellClick(x, y, isMoveable) {
+  if (isGameOver || currentTurn !== playerColor) return;
+  if (buildMode === 'move') {
+    if (!isMoveable) return;
+    applyMove({ type: 'move', x, y, prevX: (playerColor === 'red' ? red.x : blue.x), prevY: (playerColor === 'red' ? red.y : blue.y) });
+    passTurnToAI();
+  } else {
+    let wallsLeft = (playerColor === 'red') ? redWallsLeft : blueWallsLeft;
+    if (wallsLeft > 0 && tryPlaceWall(buildMode, x, y, true)) {
+        applyMove({ type: buildMode, x, y });
+        buildMode = 'move'; clearGhosts(); passTurnToAI();
+    }
+  }
+  drawBoard(); updateBuildButtons();
+}
+
+function clearGhosts() { document.querySelectorAll('.wall-ghost').forEach(g => g.remove()); }
+
+function handleHover(x, y) {
+  clearGhosts();
+  if (currentTurn !== playerColor || buildMode === 'move' || isGameOver || x > 7 || y > 7) return;
+  let isValid = tryPlaceWall(buildMode, x, y, false);
+  const ghost = document.createElement('div');
+  ghost.className = `wall-ghost ${buildMode} ${isValid ? 'preview-valid' : 'preview-invalid'}`;
+  if (buildMode === 'H') { ghost.style.left = (y * (cellSize + gapSize)) + 'px'; ghost.style.top = ((x + 1) * cellSize + x * gapSize) + 'px'; }
+  else { ghost.style.left = ((y + 1) * cellSize + y * gapSize) + 'px'; ghost.style.top = (x * (cellSize + gapSize)) + 'px'; }
+  document.getElementById('walls-layer').appendChild(ghost);
+}
+
+function drawBoard() {
+  const board = document.getElementById("board"), layer = document.getElementById("walls-layer");
+  board.innerHTML = ""; layer.innerHTML = "";
+  let validMoves = (currentTurn === playerColor && buildMode === 'move') ? getValidMoves(playerColor) : [];
+  for (let x = 0; x < 8; x++) {
+    for (let y = 0; y < 8; y++) {
+      if (horizontalWalls[x][y] && horizontalWalls[x][y+1]) {
+        const wall = document.createElement('div'); wall.className = 'wall-placed H'; wall.style.left = (y * (cellSize + gapSize)) + 'px'; wall.style.top = ((x + 1) * cellSize + x * gapSize) + 'px'; layer.appendChild(wall);
+      }
+      if (verticalWalls[x][y] && verticalWalls[x+1][y]) {
+        const wall = document.createElement('div'); wall.className = 'wall-placed V'; wall.style.left = ((y + 1) * cellSize + y * gapSize) + 'px'; wall.style.top = (x * (cellSize + gapSize)) + 'px'; layer.appendChild(wall);
+      }
+    }
+  }
+  for (let x = 0; x < boardSize; x++) {
+    for (let y = 0; y < boardSize; y++) {
+      const cell = document.createElement("div"); cell.className = "cell"; if (x === 0 || x === 8) cell.classList.add("goal-line");
+      if (x === red.x && y === red.y) { const pawn = document.createElement('div'); pawn.className = 'pawn red'; cell.appendChild(pawn); }
+      if (x === blue.x && y === blue.y) { const pawn = document.createElement('div'); pawn.className = 'pawn blue'; cell.appendChild(pawn); }
+      const isValid = validMoves.find(m => m.x === x && m.y === y);
+if (isValid && !isGameOver) cell.classList.add("highlight"); cell.classList.add("highlight");
+      cell.onmouseenter = () => handleHover(x, y); cell.onclick = () => handleCellClick(x, y, validMoves.some(m => m.x === x && m.y === y)); board.appendChild(cell);
+    }
+  }
+}
+
+function getValidMoves(player) {
+  let moves = [], pos = player === "red" ? red : blue, opponent = player === "red" ? blue : red;
+  for (let dir of [{x:-1,y:0},{x:1,y:0},{x:0,y:-1},{x:0,y:1}]) {
+    let nx = pos.x + dir.x, ny = pos.y + dir.y;
+    if (nx >= 0 && nx < boardSize && ny >= 0 && ny < boardSize && !isWallBetween(pos.x, pos.y, nx, ny)) {
+      if (nx === opponent.x && ny === opponent.y) {
+        let jx = pos.x + (dir.x * 2), jy = pos.y + (dir.y * 2);
+        if (jx >= 0 && jx < boardSize && jy >= 0 && jy < boardSize && !isWallBetween(opponent.x, opponent.y, jx, jy)) moves.push({x: jx, y: jy});
+      } else moves.push({x: nx, y: ny});
+    }
+  }
+  return moves;
+}
+
+function passTurnToAI() {
+    // Only trigger AI if it is currently their turn
+    let aiColor = (playerColor === 'red') ? 'blue' : 'red';
+    if (currentTurn === aiColor) {
+        setTimeout(makeAIMove, 600);
+    }
+}
+
+function applyMove(move, isSimulated = false) {
+    if (!isSimulated) moveHistory.push(move);
+    if (move.type === 'move') {
+        if (currentTurn === 'red') { red = { x: move.x, y: move.y }; }
+        else { blue = { x: move.x, y: move.y }; }
+    } else {
+        tryPlaceWall(move.type, move.x, move.y, true);
+        if (currentTurn === 'red') redWallsLeft--; else blueWallsLeft--;
+    }
+    currentTurn = (currentTurn === 'red') ? 'blue' : 'red';
+    if (isGameOver) return;
+    checkWin();
+}
+
+function undoMove(move) {
+    if (move.type === 'move') {
+        if (currentTurn === 'blue') {
+            red = { x: move.prevX, y: move.prevY };
+        } else {
+            blue = { x: move.prevX, y: move.prevY };
+        }
+    } else {
+        if (move.type === 'H') {
+            horizontalWalls[move.x][move.y] = false;
+            horizontalWalls[move.x][move.y + 1] = false;
+        } else {
+            verticalWalls[move.x][move.y] = false;
+            verticalWalls[move.x + 1][move.y] = false;
+        }
+
+        if (currentTurn === 'blue') redWallsLeft++;
+        else blueWallsLeft++;
+    }
+
+    currentTurn = (currentTurn === 'red') ? 'blue' : 'red';
+}
+
+function handleUndo() {
+    if (moveHistory.length < 2 || isGameOver) return;
+    undoMove(moveHistory.pop()); undoMove(moveHistory.pop());
+    drawBoard(); updateBuildButtons();
+}
+
+function getAllPossibleMoves(color) {
+    let moves = getValidMoves(color).map(m => ({ type: 'move', x: m.x, y: m.y, prevX: (color === 'red' ? red.x : blue.x), prevY: (color === 'red' ? red.y : blue.y) }));
+    let walls = (color === 'red') ? redWallsLeft : blueWallsLeft;
+    if (walls > 0) {
+        for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
+            for (let t of ['H', 'V']) if (tryPlaceWall(t, x, y, false)) moves.push({ type: t, x, y });
+        }
+    }
+    return moves;
+}
+
+function makeAIMove() {
+    if (isGameOver) return;
+    if (isGameOver) return;
+    let aiColor = (playerColor === 'red') ? 'blue' : 'red', bestMove = null, bestValue = -Infinity, alpha = -Infinity, beta = Infinity;
+    let moves = getAllPossibleMoves(aiColor);
+    for (let move of moves) {
+        applyMove(move, true);
+        let val = minimax(3, false, alpha, beta, aiColor);
+        undoMove(move);
+        if (val > bestValue) { bestValue = val; bestMove = move; }
+        alpha = Math.max(alpha, bestValue);
+    }
+    if (bestMove) {
+        applyMove(bestMove, false);
+        if (bestMove.type === 'move') { let goal = (aiColor === 'red') ? 0 : 8; if (bestMove.x === goal) endGame("Computer Wins!"); }
+    }
+    drawBoard(); updateBuildButtons();
+}
+
+function minimax(depth, isMaximizing, alpha, beta, aiColor) {
+    let key = red.x + "," + red.y + "|" +
+          blue.x + "," + blue.y + "|" +
+          horizontalWalls.flat().join("") + "|" +
+          verticalWalls.flat().join("") + "|" +
+          currentTurn;
+    if (memo.has(key)) return memo.get(key);
+    if (depth === 0 || isGameOver) return evaluateBoard(aiColor);
+    let moves = getAllPossibleMoves(isMaximizing ? aiColor : (aiColor === 'red' ? 'blue' : 'red'));
+    moves.sort((a, b) => (b.type === 'move') - (a.type === 'move'));
+    let value = isMaximizing ? -Infinity : Infinity;
+    for (let move of moves) {
+        applyMove(move, true);
+        let ev = minimax(depth - 1, !isMaximizing, alpha, beta, aiColor);
+        undoMove(move);
+        if (isMaximizing) { value = Math.max(value, ev); alpha = Math.max(alpha, ev); }
+        else { value = Math.min(value, ev); beta = Math.min(beta, ev); }
+        if (beta <= alpha) break;
+    }
+    memo.set(key, value);
+    if (memo.size > 5000) {
+  memo = new Map([...memo].slice(-3000));
+}
+    if (depth === 3) saveMemo();
+    return value;
+}
+
+function evaluateBoard(aiColor) {
+    let aiGoal = (aiColor === 'red') ? 0 : 8, playerGoal = (aiColor === 'red') ? 8 : 0, aiPos = (aiColor === 'red') ? red : blue, playerPos = (aiColor === 'red') ? blue : red;
+    let wallAdvantage = (aiColor === 'red' ? (redWallsLeft - blueWallsLeft) : (blueWallsLeft - redWallsLeft)) * 10;
+    return (getShortestPathDistance(playerPos, playerGoal) - getShortestPathDistance(aiPos, aiGoal)) * 100 + wallAdvantage;
+}
+
+function handleResign() { if (!isGameOver) endGame("Computer Wins! (Resigned)"); }
+function endGame(m) { isGameOver = true; alert(m); drawBoard(); }
+function checkWin() {
+    if (red.x === 0) endGame("Red Wins!");
+    if (blue.x === 8) endGame("Blue Wins!");
+}
+</script>
+</body>
+</html>
